@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "RideMate",
+    "slug": "ridemate",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "scheme": "ridemate",
+    "android": { "package": "com.ridemate.app" },
+    "ios": { "bundleIdentifier": "com.ridemate.app" },
+    "plugins": ["expo-secure-store", "expo-notifications"]
+  }
+}

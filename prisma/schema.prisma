@@ -1,0 +1,276 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  STUDENT
+  DRIVER
+  BOTH
+  ADMIN
+}
+
+enum RideStatus {
+  SCHEDULED
+  FULL
+  CANCELLED
+  COMPLETED
+}
+
+enum BookingStatus {
+  REQUESTED
+  CONFIRMED
+  DECLINED
+  CANCELLED
+  COMPLETED
+}
+
+enum PaymentStatus {
+  NOT_REQUIRED
+  PENDING
+  PAID
+  REFUNDED
+}
+
+enum TripDirection {
+  TO_COLLEGE
+  FROM_COLLEGE
+}
+
+enum CarVerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ReportStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+model User {
+  id              String   @id @default(cuid())
+  fullName        String
+  email           String   @unique
+  passwordHash    String
+  studentId       String   @unique
+  phone           String?
+  role            UserRole @default(STUDENT)
+  isEmailVerified Boolean  @default(false)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  car             Car?
+  rides           Ride[]   @relation("DriverRides")
+  bookings        Booking[] @relation("PassengerBookings")
+  refreshSessions RefreshSession[]
+  emailVerificationCodes EmailVerificationCode[]
+  passwordResetCodes PasswordResetCode[]
+  deviceTokens    DeviceToken[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+  reportsFiled    Report[] @relation("Reporter")
+  reportsReceived Report[] @relation("ReportedUser")
+  blocksCreated   UserBlock[] @relation("Blocker")
+  blocksReceived  UserBlock[] @relation("Blocked")
+
+  @@index([email])
+}
+
+model Car {
+  id             String   @id @default(cuid())
+  ownerId        String   @unique
+  make           String
+  model          String
+  color          String
+  registrationNo String   @unique
+  seatCapacity   Int
+  verificationStatus CarVerificationStatus @default(UNVERIFIED)
+  verifiedAt     DateTime?
+  verificationNote String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  owner          User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  rides          Ride[]
+}
+
+model Ride {
+  id                String     @id @default(cuid())
+  tripGroupId       String?
+  tripDirection     TripDirection @default(TO_COLLEGE)
+  driverId          String
+  carId             String
+  pickupLocation    String
+  pickupLatitude    Float?
+  pickupLongitude   Float?
+  destination       String     @default("College")
+  departureTime     DateTime
+  bookingClosesAt   DateTime
+  seatsTotal        Int
+  seatsAvailable    Int
+  pricePerSeatInr   Int
+  womenOnly         Boolean    @default(false)
+  notes             String?
+  status            RideStatus @default(SCHEDULED)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  driver            User       @relation("DriverRides", fields: [driverId], references: [id], onDelete: Restrict)
+  car               Car        @relation(fields: [carId], references: [id], onDelete: Restrict)
+  bookings          Booking[]
+  reports           Report[]
+
+  @@index([departureTime, status])
+  @@index([pickupLocation])
+  @@index([driverId])
+  @@index([tripGroupId])
+}
+
+model Booking {
+  id              String        @id @default(cuid())
+  rideId          String
+  passengerId     String
+  seatsBooked     Int           @default(1)
+  pickupPoint     String?
+  message         String?
+  status          BookingStatus @default(REQUESTED)
+  paymentStatus   PaymentStatus @default(NOT_REQUIRED)
+  totalAmountInr  Int
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  ride            Ride          @relation(fields: [rideId], references: [id], onDelete: Cascade)
+  passenger       User          @relation("PassengerBookings", fields: [passengerId], references: [id], onDelete: Restrict)
+
+  @@index([rideId, passengerId])
+  @@index([passengerId, status])
+  @@index([rideId, status])
+}
+
+model RefreshSession {
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  userAgent  String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model EmailVerificationCode {
+  id             String   @id @default(cuid())
+  userId         String
+  codeHash       String
+  failedAttempts Int      @default(0)
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model PasswordResetCode {
+  id             String   @id @default(cuid())
+  userId         String
+  codeHash       String
+  failedAttempts Int      @default(0)
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model DeviceToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  platform  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  data      Json?
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model Report {
+  id             String       @id @default(cuid())
+  reporterId     String
+  reportedUserId String?
+  rideId         String?
+  category       String
+  description    String
+  status         ReportStatus @default(OPEN)
+  resolutionNote String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  reporter     User  @relation("Reporter", fields: [reporterId], references: [id], onDelete: Restrict)
+  reportedUser User? @relation("ReportedUser", fields: [reportedUserId], references: [id], onDelete: SetNull)
+  ride         Ride? @relation(fields: [rideId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([reportedUserId])
+}
+
+model UserBlock {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  action    String
+  target    String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+}

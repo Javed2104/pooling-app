@@ -1,0 +1,219 @@
+openapi: 3.0.3
+info:
+  title: RideMate API
+  version: 1.1.0
+  description: Backend contract for RideMate peer-to-peer rides. See docs/LAUNCH_CHECKLIST.md for operational requirements.
+servers:
+  - url: http://localhost:4000/api/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      security: []
+      summary: Register a RideMate user
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RegisterInput' } } } }
+      responses: { '201': { description: Account and tokens returned, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } } }
+  /auth/login:
+    post:
+      security: []
+      summary: Sign in
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, password], properties: { email: { type: string, format: email }, password: { type: string } } } } } }
+      responses: { '200': { description: Tokens returned, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } } }
+  /auth/refresh:
+    post:
+      security: []
+      summary: Refresh access token
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [refreshToken], properties: { refreshToken: { type: string } } } } } }
+      responses: { '200': { description: New token pair } }
+  /auth/logout:
+    post:
+      summary: Revoke the supplied refresh-token session
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [refreshToken], properties: { refreshToken: { type: string } } } } } }
+      responses: { '204': { description: Session revoked } }
+  /auth/email-verification/request:
+    post: { summary: Send a six-digit code to the signed-in user's email, responses: { '202': { description: Code sent } } }
+  /auth/email-verification/confirm:
+    post:
+      summary: Verify the signed-in user's email
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code], properties: { code: { type: string, pattern: '^\\d{6}$' } } } } } }
+      responses: { '200': { description: Email verified } }
+  /auth/password-reset/request:
+    post:
+      security: []
+      summary: Request a password-reset code without disclosing whether an account exists
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string, format: email } } } } } }
+      responses: { '202': { description: Request accepted } }
+  /auth/password-reset/confirm:
+    post:
+      security: []
+      summary: Reset password and revoke every current refresh session
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, code, password], properties: { email: { type: string }, code: { type: string }, password: { type: string, format: password } } } } } }
+      responses: { '204': { description: Password updated } }
+  /users/me:
+    get: { summary: Get current profile, responses: { '200': { description: Profile } } }
+    patch:
+      summary: Update profile
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { fullName: { type: string }, phone: { type: string, nullable: true } } } } } }
+      responses: { '200': { description: Updated profile } }
+  /cars/me:
+    get: { summary: Get current user's car, responses: { '200': { description: Car or null } } }
+    put:
+      summary: Create or replace current user's car
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CarInput' } } } }
+      responses: { '200': { description: Saved car } }
+    delete: { summary: Remove car when no active rides exist, responses: { '204': { description: Removed } } }
+  /cars/me/submit-verification:
+    post: { summary: Submit current user's car for admin verification review, responses: { '200': { description: Car submitted } } }
+  /rides:
+    get:
+      summary: Search scheduled rides
+      parameters:
+        - { in: query, name: pickup, schema: { type: string } }
+        - { in: query, name: date, schema: { type: string, format: date-time } }
+        - { in: query, name: minSeats, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: womenOnly, schema: { type: boolean } }
+        - { in: query, name: direction, schema: { type: string, enum: [TO_COLLEGE, FROM_COLLEGE] } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }
+      responses: { '200': { description: Paginated rides } }
+    post:
+      summary: Publish a ride using the logged-in driver's car
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RideInput' } } } }
+      responses: { '201': { description: Published ride } }
+  /rides/mine:
+    get: { summary: Get rides driven by current user, responses: { '200': { description: Driver rides } } }
+  /rides/{rideId}:
+    parameters: [{ in: path, name: rideId, required: true, schema: { type: string } }]
+    get: { summary: Get ride details, responses: { '200': { description: Ride } } }
+    patch:
+      summary: Driver updates a scheduled ride
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RideInput' } } } }
+      responses: { '200': { description: Updated ride } }
+  /rides/{rideId}/cancel:
+    post: { summary: Driver cancels ride, responses: { '204': { description: Cancelled } } }
+  /rides/{rideId}/complete:
+    post: { summary: Driver completes ride, responses: { '204': { description: Completed } } }
+  /bookings/rides/{rideId}:
+    post:
+      summary: Request a seat on a ride
+      parameters: [{ in: path, name: rideId, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BookingInput' } } } }
+      responses: { '201': { description: Booking request } }
+  /bookings/me:
+    get: { summary: Current passenger bookings, responses: { '200': { description: Bookings } } }
+  /bookings/driver:
+    get: { summary: Requests received as driver, responses: { '200': { description: Bookings } } }
+  /bookings/{bookingId}/confirm:
+    post: { summary: Driver confirms request and atomically reserves seats, parameters: [{ in: path, name: bookingId, required: true, schema: { type: string } }], responses: { '200': { description: Confirmed booking } } }
+  /bookings/{bookingId}/decline:
+    post: { summary: Driver declines pending request, parameters: [{ in: path, name: bookingId, required: true, schema: { type: string } }], responses: { '200': { description: Declined booking } } }
+  /bookings/{bookingId}/cancel:
+    post: { summary: Passenger cancels own request, parameters: [{ in: path, name: bookingId, required: true, schema: { type: string } }], responses: { '200': { description: Cancelled booking } } }
+  /notifications:
+    get: { summary: List the signed-in user's latest notification records, responses: { '200': { description: Notifications } } }
+  /notifications/device-tokens:
+    post:
+      summary: Register an Expo device token for the signed-in user
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [token, platform], properties: { token: { type: string }, platform: { type: string, enum: [ios, android] } } } } } }
+      responses: { '201': { description: Registered token } }
+  /notifications/{notificationId}/read:
+    post:
+      summary: Mark a notification as read
+      parameters: [{ in: path, name: notificationId, required: true, schema: { type: string } }]
+      responses: { '204': { description: Marked as read } }
+  /safety/blocks:
+    get: { summary: List users blocked by the signed-in student, responses: { '200': { description: Blocks } } }
+    post:
+      summary: Block a user and hide their discoverable rides
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [userId], properties: { userId: { type: string } } } } } }
+      responses: { '201': { description: Block created } }
+  /safety/blocks/{userId}:
+    delete:
+      summary: Unblock a user
+      parameters: [{ in: path, name: userId, required: true, schema: { type: string } }]
+      responses: { '204': { description: Unblocked } }
+  /safety/reports:
+    post:
+      summary: Submit a safety, conduct, payment, or no-show report for review
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [category, description], properties: { reportedUserId: { type: string }, rideId: { type: string }, category: { type: string }, description: { type: string } } } } } }
+      responses: { '201': { description: Report created } }
+  /admin/cars:
+    get: { summary: ADMIN only. List vehicle-verification requests, responses: { '200': { description: Vehicles } } }
+  /admin/cars/{carId}/verification:
+    patch:
+      summary: ADMIN only. Verify or reject a vehicle
+      parameters: [{ in: path, name: carId, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [VERIFIED, REJECTED] }, note: { type: string } } } } } }
+      responses: { '200': { description: Updated vehicle } }
+  /admin/reports:
+    get: { summary: ADMIN only. List submitted reports, responses: { '200': { description: Reports } } }
+  /admin/reports/{reportId}:
+    patch:
+      summary: ADMIN only. Update report moderation status
+      parameters: [{ in: path, name: reportId, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [OPEN, UNDER_REVIEW, RESOLVED, DISMISSED] }, resolutionNote: { type: string } } } } } }
+      responses: { '200': { description: Updated report } }
+  /admin/audit-logs:
+    get: { summary: ADMIN only. List recent audit logs, responses: { '200': { description: Audit logs } } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    RegisterInput:
+      type: object
+      required: [fullName, email, password]
+      properties:
+        fullName: { type: string, example: Priya Kumar }
+        email: { type: string, format: email, example: priya@example.com }
+        password: { type: string, format: password, example: StrongPass1 }
+        studentId: { type: string, example: AP24110010 }
+        phone: { type: string, example: '+919876543210' }
+    AuthResponse:
+      type: object
+      properties:
+        user: { type: object }
+        verificationRequired: { type: boolean }
+        verificationEmailSent: { type: boolean }
+        accessToken: { type: string }
+        refreshToken: { type: string }
+    CarInput:
+      type: object
+      required: [make, model, color, registrationNo, seatCapacity]
+      properties:
+        make: { type: string, example: Tata }
+        model: { type: string, example: Nexon }
+        color: { type: string, example: Blue }
+        registrationNo: { type: string, example: AP39AB1234 }
+        seatCapacity: { type: integer, minimum: 2, maximum: 9 }
+    RideInput:
+      type: object
+      required: [pickupLocation, destination, departureTime, bookingClosesAt, seatsTotal, pricePerSeatInr]
+      properties:
+        tripDirection: { type: string, enum: [TO_COLLEGE, FROM_COLLEGE], default: TO_COLLEGE }
+        pickupLocation: { type: string, example: Vijayawada Railway Station }
+        destination: { type: string, example: ABC College }
+        pickupLatitude: { type: number }
+        pickupLongitude: { type: number }
+        departureTime: { type: string, format: date-time }
+        bookingClosesAt: { type: string, format: date-time }
+        seatsTotal: { type: integer, minimum: 1, maximum: 8 }
+        pricePerSeatInr: { type: integer, minimum: 0 }
+        womenOnly: { type: boolean }
+        notes: { type: string }
+        returnTrip:
+          type: object
+          description: Optional return leg. It has independent seats, timing, and per-seat price.
+          properties:
+            pickupLocation: { type: string }
+            destination: { type: string }
+            departureTime: { type: string, format: date-time }
+            bookingClosesAt: { type: string, format: date-time }
+            seatsTotal: { type: integer, minimum: 1, maximum: 8 }
+            pricePerSeatInr: { type: integer, minimum: 0 }
+    BookingInput:
+      type: object
+      properties:
+        seatsBooked: { type: integer, default: 1, minimum: 1, maximum: 4 }
+        pickupPoint: { type: string }
+        message: { type: string }
